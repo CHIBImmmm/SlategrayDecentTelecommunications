@@ -1,0 +1,580 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: sudoku
+    description: Sudoku puzzle generation and validation
+  - name: rooms
+    description: Server-backed multiplayer rooms
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /sudoku/puzzles:
+    post:
+      operationId: createSudokuPuzzle
+      tags: [sudoku]
+      summary: Generate a unique Sudoku puzzle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PuzzleInput"
+      responses:
+        "201":
+          description: Puzzle generated; solution is never returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SudokuPuzzle"
+  /sudoku/puzzles/{puzzleId}/hint:
+    post:
+      operationId: getSudokuHint
+      tags: [sudoku]
+      summary: Reveal one server-verified cell as a hint
+      parameters:
+        - name: puzzleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardInput"
+      responses:
+        "200":
+          description: One hint cell
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SudokuHint"
+        "404":
+          description: Puzzle not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /sudoku/puzzles/{puzzleId}/check:
+    post:
+      operationId: checkSudokuBoard
+      tags: [sudoku]
+      summary: Check a board without exposing the solution
+      parameters:
+        - name: puzzleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardInput"
+      responses:
+        "200":
+          description: Board validation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardCheck"
+        "404":
+          description: Puzzle not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /sudoku/rooms:
+    post:
+      operationId: createSudokuRoom
+      tags: [rooms]
+      summary: Create a private room and join as its host
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoomInput"
+      responses:
+        "201":
+          description: Room and host session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomSession"
+  /sudoku/rooms/join:
+    post:
+      operationId: joinSudokuRoom
+      tags: [rooms]
+      summary: Join a room by its six-character code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinRoomInput"
+      responses:
+        "200":
+          description: Room and player session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomSession"
+        "404":
+          description: Room not found or no longer joinable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /sudoku/rooms/{code}:
+    get:
+      operationId: getSudokuRoom
+      tags: [rooms]
+      summary: Get a room snapshot and the current player's saved board
+      security:
+        - playerToken: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Z0-9]{6}$"
+      responses:
+        "200":
+          description: Current room state without the solution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomSnapshot"
+        "401":
+          description: Invalid player token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Room not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    patch:
+      operationId: updateSudokuRoom
+      tags: [rooms]
+      summary: Change a waiting room's game settings as its host
+      security:
+        - playerToken: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Z0-9]{6}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomSettingsInput"
+      responses:
+        "200":
+          description: Updated room
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomSnapshot"
+        "403":
+          description: Only the host can update room settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /sudoku/rooms/{code}/start:
+    post:
+      operationId: startSudokuRoom
+      tags: [rooms]
+      summary: Start a synchronized room countdown
+      security:
+        - playerToken: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Z0-9]{6}$"
+      responses:
+        "200":
+          description: Room countdown and shared puzzle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomSnapshot"
+        "409":
+          description: Room cannot start yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /sudoku/rooms/{code}/progress:
+    put:
+      operationId: updateSudokuProgress
+      tags: [rooms]
+      summary: Save private board progress and publish aggregate progress
+      security:
+        - playerToken: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Z0-9]{6}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardInput"
+      responses:
+        "200":
+          description: Validated personal progress without solution data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressResult"
+        "409":
+          description: Round is not accepting progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /sudoku/rooms/{code}/replay:
+    post:
+      operationId: replaySudokuRoom
+      tags: [rooms]
+      summary: Start another round in the same room
+      security:
+        - playerToken: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Z0-9]{6}$"
+      responses:
+        "200":
+          description: New synchronized round
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomSnapshot"
+        "403":
+          description: Only the host can start a replay
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+components:
+  securitySchemes:
+    playerToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required: [status]
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+    PuzzleInput:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [classic, killer]
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, extreme, expert, master]
+      required: [kind, difficulty]
+    BoardInput:
+      type: object
+      properties:
+        board:
+          type: string
+          pattern: "^[0-9]{81}$"
+      required: [board]
+    Cage:
+      type: object
+      properties:
+        sum:
+          type: integer
+          minimum: 1
+        cells:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 80
+      required: [sum, cells]
+    SudokuPuzzle:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [classic, killer]
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, extreme, expert, master]
+        board:
+          type: string
+          pattern: "^[0-9]{81}$"
+        cages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Cage"
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, kind, difficulty, board, cages, createdAt]
+    SudokuHint:
+      type: object
+      properties:
+        index:
+          type: integer
+          minimum: 0
+          maximum: 80
+        value:
+          type: integer
+          minimum: 1
+          maximum: 9
+        message:
+          type: string
+      required: [index, value, message]
+    BoardCheck:
+      type: object
+      properties:
+        solved:
+          type: boolean
+        correctCells:
+          type: integer
+        mistakes:
+          type: integer
+        wrongIndices:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 80
+      required: [solved, correctCells, mistakes, wrongIndices]
+    CreateRoomInput:
+      type: object
+      properties:
+        nickname:
+          type: string
+          minLength: 1
+          maxLength: 24
+        kind:
+          type: string
+          enum: [classic, killer]
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, extreme, expert, master]
+        maxPlayers:
+          type: integer
+          minimum: 2
+          maximum: 12
+      required: [nickname, kind, difficulty, maxPlayers]
+    JoinRoomInput:
+      type: object
+      properties:
+        nickname:
+          type: string
+          minLength: 1
+          maxLength: 24
+        code:
+          type: string
+          pattern: "^[A-Z0-9]{6}$"
+      required: [nickname, code]
+    RoomSettingsInput:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [classic, killer]
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, extreme, expert, master]
+      required: [kind, difficulty]
+    RoomPlayer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        nickname:
+          type: string
+        isHost:
+          type: boolean
+        online:
+          type: boolean
+        filled:
+          type: integer
+        correctCells:
+          type: integer
+        completedAt:
+          type: ["string", "null"]
+          format: date-time
+        elapsedMs:
+          type: ["integer", "null"]
+        joinedAt:
+          type: string
+          format: date-time
+      required: [id, nickname, isHost, online, filled, correctCells, completedAt, elapsedMs, joinedAt]
+    RoomLeaderboardEntry:
+      type: object
+      properties:
+        place:
+          type: integer
+        playerId:
+          type: string
+          format: uuid
+        nickname:
+          type: string
+        elapsedMs:
+          type: integer
+      required: [place, playerId, nickname, elapsedMs]
+    RoomSnapshot:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        phase:
+          type: string
+          enum: [waiting, countdown, playing, finished]
+        hostPlayerId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [classic, killer]
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, extreme, expert, master]
+        maxPlayers:
+          type: integer
+        startsAt:
+          type: ["string", "null"]
+          format: date-time
+        serverNow:
+          type: string
+          format: date-time
+        puzzle:
+          anyOf:
+            - $ref: "#/components/schemas/SudokuPuzzle"
+            - type: "null"
+        players:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoomPlayer"
+        leaderboard:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoomLeaderboardEntry"
+        myPlayerId:
+          type: string
+          format: uuid
+        myBoard:
+          type: string
+          pattern: "^[0-9]{81}$"
+        winnerId:
+          type: ["string", "null"]
+          format: uuid
+        round:
+          type: integer
+      required:
+        - id
+        - code
+        - phase
+        - hostPlayerId
+        - kind
+        - difficulty
+        - maxPlayers
+        - startsAt
+        - serverNow
+        - puzzle
+        - players
+        - leaderboard
+        - myPlayerId
+        - myBoard
+        - winnerId
+        - round
+    RoomSession:
+      type: object
+      properties:
+        playerToken:
+          type: string
+        room:
+          $ref: "#/components/schemas/RoomSnapshot"
+      required: [playerToken, room]
+    ProgressResult:
+      type: object
+      properties:
+        filled:
+          type: integer
+        correctCells:
+          type: integer
+        mistakes:
+          type: integer
+        wrongIndices:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 80
+        completed:
+          type: boolean
+        elapsedMs:
+          type: ["integer", "null"]
+          minimum: 0
+      required: [filled, correctCells, mistakes, wrongIndices, completed, elapsedMs]

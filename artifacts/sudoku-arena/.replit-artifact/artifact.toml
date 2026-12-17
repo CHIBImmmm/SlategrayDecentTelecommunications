@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Sudoku Arena"
+description = "Một website tiếng Việt để chơi Classic Sudoku và Killer Sudoku một mình hoặc thi đấu trực tuyến với bạn bè qua các phòng nhiều người có đồng hồ máy chủ, bảng tiến độ trực tiếp và kết quả được xác minh an toàn."
+version = "1.0.0"
+id = "artifacts/sudoku-arena"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21726
+
+[services.development]
+run = "pnpm --filter @workspace/sudoku-arena run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/sudoku-arena", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/sudoku-arena/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21726"
+BASE_PATH = "/"
